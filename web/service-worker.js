@@ -1,5 +1,5 @@
 /* האפליקציה נטענת מהמטמון גם בלי קליטה; עדכון נבדק ברקע. בקשות מדידה לא נשמרות לעולם. */
-const CACHE = 'signalmap-v1.1.0';
+const CACHE = 'signalmap-v1.1.1';
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/app.css', 'data/blocklist.json',
   'js/app.js', 'js/ui.js', 'js/platform.js', 'js/mapview.js', 'js/heatmap.js', 'js/score.js', 'js/advice.js', 'js/demo.js', 'js/locate.js', 'js/terrain.js', 'js/finder.js',

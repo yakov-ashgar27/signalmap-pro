@@ -46,6 +46,7 @@ function readSnapshot(snap) {
     src,
     kind: src === 'wifi' ? 'wifi' : r?.type || 'LTE',
     dbm: r?.dbm ?? null,
+    sinr: r?.sinr ?? null,
     id: (src === 'wifi' ? r?.bssid : r?.cellId ?? r?.pci) ?? null,
     band: r?.band ?? null,
     // ה-Ping עובר תמיד בחיבור הפעיל. אם נמדד אות אחר, אסור לערבב ביניהם.
@@ -69,7 +70,7 @@ async function tick() {
     S.live = {
       ...r, ...snap, ...net, method: pong.method,
       hops: ids.filter((x, i) => i && x !== ids[i - 1]).length,
-      score: qualityScore({ kind: r.kind, dbm: r.dbm, ...net }),
+      score: qualityScore({ kind: r.kind, dbm: r.dbm, sinr: r.sinr, ...net }),
     };
     renderNow();
     if (!$('#view-live').hidden) renderLive();
@@ -264,9 +265,10 @@ function renderDock() {
 function toSample(pos, readings, netReadings = readings) {
   const kind = readings[0].kind;
   const dbm = median(readings.filter((r) => r.dbm != null).map((r) => r.dbm));
+  const sinr = median(readings.filter((r) => r.sinr != null).map((r) => r.sinr));
   const net = pingStats(netReadings.filter((r) => r.ms !== undefined).map((r) => r.ms));
   const last = readings.at(-1);
-  return { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), dbm, ...net, score: qualityScore({ kind, dbm, ...net }), n: readings.length, id: last.id, band: last.band, t: last.t };
+  return { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), dbm, ...net, score: qualityScore({ kind, dbm, sinr, ...net }), n: readings.length, id: last.id, band: last.band, t: last.t };
 }
 
 function kindProblem(readings) {

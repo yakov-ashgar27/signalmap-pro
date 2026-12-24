@@ -22,6 +22,9 @@ export function signalScore(kind, dbm) {
   return clamp(((dbm - lo) / (hi - lo)) * 100);
 }
 
+/** SINR: עד 0dB האות טובע בהפרעות, ומ-20dB ומעלה הוא נקי. */
+export const sinrScore = (db) => clamp((db / 20) * 100);
+
 export const pingScore = (ms) => logScale(ms, 20, 600);
 export const jitterScore = (ms) => logScale(ms, 3, 150);
 export const lossScore = (pct) => clamp(100 * Math.exp(-pct / 8));
@@ -30,9 +33,13 @@ export const lossScore = (pct) => clamp(100 * Math.exp(-pct / 8));
  * רכיב שלא נמדד יוצא מהשקלול (המשקלים מנורמלים מחדש) ואינו מנוחש.
  * אובדן חבילות גם מכפיל את התוצאה: בלי חבילות אין חיבור, גם אם האות חזק.
  */
-export function qualityScore({ kind, dbm, ping, jitter, loss }) {
+export function qualityScore({ kind, dbm, sinr, ping, jitter, loss }) {
   const parts = {};
-  if (dbm != null) parts.signal = signalScore(kind, dbm);
+  if (dbm != null) {
+    // אות חזק עם הרבה הפרעות אינו אות טוב, ולכן בסלולר נכלל גם ה-SINR
+    const s = signalScore(kind, dbm);
+    parts.signal = sinr != null ? 0.6 * s + 0.4 * sinrScore(sinr) : s;
+  }
   if (ping != null) parts.ping = pingScore(ping);
   if (jitter != null) parts.jitter = jitterScore(jitter);
   if (loss != null) parts.loss = lossScore(loss);
@@ -69,7 +76,7 @@ export function pingStats(pings) {
 
 export function grade(score) {
   if (score == null) return { key: 'none', text: 'אין נתונים' };
-  if (score >= 80) return { key: 'great', text: 'יציבה וחזקה' };
+  if (score >= 80) return { key: 'great', text: 'מצוינת' };
   if (score >= 60) return { key: 'good', text: 'טובה' };
   if (score >= 40) return { key: 'fair', text: 'בינונית' };
   if (score >= 20) return { key: 'weak', text: 'חלשה' };

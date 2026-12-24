@@ -139,3 +139,9 @@ test('השוואה: הפרש ואחוזי שטח', () => {
   const d = diffField(a, b);
   assert.ok(Math.abs(d.mean - 20) < 1e-3 && d.better === 100 && d.worse === 0);
 });
+
+test('ציון: הפרעות בסלולר מורידות את הציון', () => {
+  const base = { kind: 'LTE', dbm: -94, ping: 32, jitter: 11, loss: 0 };
+  assert.ok(qualityScore({ ...base, sinr: 0 }) < qualityScore(base) - 5);
+  assert.ok(qualityScore({ ...base, sinr: 20 }) > qualityScore({ ...base, sinr: 5 }));
+});

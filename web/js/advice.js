@@ -61,7 +61,7 @@ export function advise({ caps = {}, live = {}, scan = null, dns = null, mtu = nu
 
   if (cell && kind !== 'wifi') {
     if (cell.sinr != null && cell.sinr < 3 && dbm != null && dbm > -110) {
-      add(2, 'sinr', 'להתרחק ממקור הפרעה', `האות עצמו סביר (${dB(dbm)}) אבל יחס אות להפרעה נמוך (SINR ${dB(cell.sinr, 'dB')}). כמה עשרות סנטימטרים או סיבוב המכשיר עשויים לשנות.`);
+      add(2, 'sinr', 'להתרחק ממקור הפרעה', `האות עצמו סביר (${dB(dbm)}) אבל יחס אות להפרעה נמוך (${dB(`SINR ${cell.sinr}`, 'dB')}). כמה עשרות סנטימטרים או סיבוב המכשיר עשויים לשנות.`);
     }
     if (dbm != null && dbm <= -112) {
       add(3, 'cellweak', 'להתקרב לחלון או לקיר חיצוני', `העוצמה ${dB(dbm)} קרובה לסף הניתוק. אם יש Wi-Fi, אפשר להפעיל שיחות Wi-Fi.`, { type: 'settings', panel: 'cell', label: 'להגדרות סלולר' });

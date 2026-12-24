@@ -1,5 +1,5 @@
 ; Inno Setup 6: ISCC.exe installer.iss  ->  dist\SignalMapPro-Setup.exe
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 
 [Setup]
 AppId={{6E0B5C4E-3C1B-4E57-9C53-5D0B7E1A9F21}
