@@ -96,6 +96,10 @@ class DesktopPlatform {
   removeDownload(id) { return this.api(`downloads/${id}`, undefined, 'DELETE'); }
   retryDownload(id) { return this.api(`downloads/${id}/retry`, {}); }
   async openSettings(panel) { return this.api('settings', { panel }); }
+  updateStatus() { return this.api('update'); }
+  updateCheck() { return this.api('update/check', {}); }
+  updateInstall() { return this.api('update/install', {}); }
+  updateAuto(on) { return this.api('update/auto', { on }); }
   async exportFile(name, blob) { browserDownload(name, blob); return true; }
 }
 
@@ -118,6 +122,10 @@ class AndroidPlatform {
   addDownload(url) { return this.call('addDownload', { url }); }
   removeDownload(id) { return this.call('removeDownload', { id: String(id) }); }
   openSettings(panel) { return this.call('openSettings', { panel }); }
+  updateStatus() { return this.call('updateStatus'); }
+  updateCheck() { return this.call('updateCheck'); }
+  updateInstall() { return this.call('updateInstall'); }
+  updateAuto(on) { return this.call('updateAuto', { on }); }
   async exportFile(name, blob) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let bin = '';

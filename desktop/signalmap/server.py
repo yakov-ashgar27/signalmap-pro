@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import threading
 import time
 from contextlib import asynccontextmanager
 
@@ -18,6 +19,7 @@ from .downloads import Downloads
 from .paths import data_dir, downloads_dir, web_dir
 from .shield import Shield
 from .store import Store
+from .updater import Updater
 
 CSP = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -62,6 +64,7 @@ def create_app(token: str | None = None) -> FastAPI:
     shield = Shield()
     downloads = Downloads(store, downloads_dir())
     pinger = netprobe.Pinger()
+    updater = Updater()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -76,6 +79,8 @@ def create_app(token: str | None = None) -> FastAPI:
     app.state.token = token
     app.state.last_seen = time.monotonic()
     app.state.shield = shield
+    app.state.updater = updater
+    app.state.quit = lambda: None
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -209,6 +214,27 @@ def create_app(token: str | None = None) -> FastAPI:
     def settings(body: PanelIn):
         system.open_settings(body.panel)
         return {"ok": True}
+
+    @app.get("/api/update")
+    def update_status():
+        return updater.status()
+
+    @app.post("/api/update/check")
+    def update_check():
+        updater.check()
+        return updater.status()
+
+    @app.post("/api/update/install")
+    def update_install():
+        if not updater.launch(relaunch=True):
+            raise HTTPException(409, "אין עדכון מוכן")
+        threading.Timer(0.5, app.state.quit).start()
+        return updater.status()
+
+    @app.post("/api/update/auto")
+    def update_auto(body: OnIn):
+        updater.auto = body.on
+        return updater.status()
 
     @app.get("/api/maps")
     def list_maps():

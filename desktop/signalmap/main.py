@@ -94,6 +94,7 @@ def main() -> None:
     url = url_for(port, app.state.token)
     # log_config=None: ב-exe ללא מסוף אין stdout, והגדרת הלוג הרגילה של uvicorn קורסת
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False, timeout_graceful_shutdown=3))
+    app.state.quit = lambda: setattr(server, "should_exit", True)
 
     def opener():
         while not server.started:
@@ -111,6 +112,8 @@ def main() -> None:
     finally:
         system.proxy_off(system.State())
         marker.unlink(missing_ok=True)
+        if app.state.updater.auto:
+            app.state.updater.launch(relaunch=False)  # עדכון שכבר ירד מותקן אחרי הסגירה
 
 
 if __name__ == "__main__":

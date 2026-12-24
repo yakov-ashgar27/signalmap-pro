@@ -13,6 +13,7 @@ from signalmap.downloads import Downloads, safe_name
 from signalmap.server import create_app
 from signalmap.shield import Shield
 from signalmap.store import Store
+from signalmap.updater import Updater, version_code
 
 HEBREW_NETSH = """
 קיים 1 ממשק במערכת:
@@ -241,3 +242,56 @@ def test_safe_names():
     assert safe_name("http://x/a/..%2f..%2fevil.exe") == "_.._evil.exe"
     assert safe_name("http://x/") == "download.bin"
     assert safe_name("http://x/CON.txt") == "download_CON.txt"
+
+
+def _update_server(payload, sha=None):
+    import hashlib
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            base = f"http://127.0.0.1:{self.server.server_port}/"
+            info = {"version": "99.0.0", "versionCode": 990000, "windows": {"url": base + "setup.exe", "size": len(payload), "sha256": sha or hashlib.sha256(payload).hexdigest()}}
+            body = payload if self.path.endswith(".exe") else json.dumps(info).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    s = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s, f"http://127.0.0.1:{s.server_port}/"
+
+
+def test_update_download_verify_and_launch(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr("signalmap.updater.subprocess.Popen", lambda args, **_: ran.append(args))
+    s, base = _update_server(b"x" * 100_000)
+    u = Updater(tmp_path / "u", base + "update.json", base, installed=True)
+    assert u.auto and not u.launch(False)
+    u.check()
+    assert u.state == "ready" and u.file.read_bytes() == b"x" * 100_000
+    assert u.launch(relaunch=True) and "/RELAUNCH=1" in ran[0] and "/VERYSILENT" in ran[0]
+    portable = Updater(tmp_path / "p", base + "update.json", base, installed=False)
+    portable.check()
+    assert portable.state == "manual" and not portable.launch(False)
+    s.shutdown()
+
+
+def test_update_rejects_bad_hash_and_foreign_url(tmp_path):
+    s, base = _update_server(b"evil", sha="0" * 64)
+    u = Updater(tmp_path / "u", base + "update.json", base, installed=True)
+    u.check()
+    assert u.state == "failed" and not list((tmp_path / "u").iterdir())
+    u = Updater(tmp_path / "v", base + "update.json", "https://github.com/x/", installed=True)
+    u.check()
+    assert u.state == "failed" and not u.launch(False)
+    s.shutdown()
+
+
+def test_version_code_order():
+    assert version_code("1.2.0") > version_code("1.1.99") and version_code("2.0.0") > version_code("1.99.99")

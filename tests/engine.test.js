@@ -145,3 +145,16 @@ test('ציון: הפרעות בסלולר מורידות את הציון', () =>
   assert.ok(qualityScore({ ...base, sinr: 0 }) < qualityScore(base) - 5);
   assert.ok(qualityScore({ ...base, sinr: 20 }) > qualityScore({ ...base, sinr: 5 }));
 });
+
+import { readFileSync } from 'node:fs';
+test('מספר הגרסה זהה בכל הפלטפורמות', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const { version } = JSON.parse(read('package.json'));
+  const [a, b, c] = version.split('.').map(Number);
+  assert.equal(JSON.parse(read('mobile/package.json')).version, version);
+  const gradle = read('mobile/android/app/build.gradle');
+  assert.ok(gradle.includes(`versionName "${version}"`) && gradle.includes(`versionCode ${a * 10000 + b * 100 + c}\n`));
+  assert.ok(read('desktop/signalmap/__init__.py').includes(`"${version}"`));
+  assert.ok(read('desktop/installer.iss').includes(`AppVersion "${version}"`));
+  assert.ok(read('web/service-worker.js').includes(`v${version}'`));
+});

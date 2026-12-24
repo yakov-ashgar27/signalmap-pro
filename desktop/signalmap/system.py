@@ -168,7 +168,8 @@ def set_metered(profile: str, on: bool) -> None:
         raise UserError("Windows לא אפשר לשנות את הרשת הזו. אפשר לעשות זאת בהגדרות > רשת ואינטרנט > Wi-Fi")
 
 
-SETTINGS = {"wifi": "ms-settings:network-wifi", "location": "ms-settings:privacy-location", "cell": "ms-settings:network-cellular"}
+SETTINGS = {"wifi": "ms-settings:network-wifi", "location": "ms-settings:privacy-location", "cell": "ms-settings:network-cellular",
+            "updates": "https://github.com/yakov-ashgar27/signalmap-pro/releases/latest"}
 
 
 def open_settings(panel: str) -> None:

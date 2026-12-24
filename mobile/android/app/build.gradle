@@ -8,8 +8,8 @@ android {
         applicationId "app.signalmap.pro"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.1.1"
+        versionCode 10200
+        versionName "1.2.0"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -22,9 +22,9 @@ android {
         if (store) {
             release {
                 storeFile file(store)
-                storePassword System.getenv("SIGNALMAP_KEYSTORE_PASSWORD")
+                storePassword System.getenv("SIGNALMAP_KEYSTORE_PASSWORD") ?: "signalmap"
                 keyAlias System.getenv("SIGNALMAP_KEY_ALIAS") ?: "signalmap"
-                keyPassword System.getenv("SIGNALMAP_KEY_PASSWORD") ?: System.getenv("SIGNALMAP_KEYSTORE_PASSWORD")
+                keyPassword System.getenv("SIGNALMAP_KEY_PASSWORD") ?: System.getenv("SIGNALMAP_KEYSTORE_PASSWORD") ?: "signalmap"
             }
         }
     }

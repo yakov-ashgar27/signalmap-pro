@@ -589,6 +589,43 @@ setInterval(async () => {
   renderQueue();
 }, 2000);
 
+// ------------------------------------------------------------------ עדכונים
+
+const UPDATE_TEXT = { idle: '', working: 'בודק ומוריד עדכון', current: 'זו הגרסה האחרונה', ready: 'עדכון מוכן להתקנה', permission: 'עדכון מוכן, וחסר אישור התקנה', manual: 'יש גרסה חדשה להורדה', installing: 'מתקין', failed: '' };
+
+function renderUpdate(u) {
+  S.update = u;
+  const bar = $('#update');
+  const wanted = { ready: 'להתקין עכשיו', permission: 'לאשר התקנת עדכונים', manual: 'לדף ההורדה' }[u.state];
+  bar.hidden = !wanted;
+  if (wanted) {
+    $('span', bar).textContent = u.error || (u.state === 'permission' ? `גרסה ${u.latest || 'חדשה'} ירדה. אישור חד־פעמי יאפשר לאפליקציה להתעדכן לבד.` : `גרסה ${u.latest || 'חדשה'} ${u.state === 'manual' ? 'זמינה' : 'מוכנה. האפליקציה תיסגר לרגע'}.`);
+    const b = $('button', bar);
+    b.textContent = wanted;
+    b.onclick = () => busy(b, 'רגע…', async () => {
+      if (u.state === 'ready') renderUpdate(await S.platform.updateInstall()); else await S.platform.openSettings('updates');
+    });
+  }
+  const check = h('button', { onclick: () => busy(check, 'בודק…', checkUpdate) }, 'בדיקת עדכון');
+  $('#about').replaceChildren(h('h3', {}, 'גרסה ', ltr(u.version)),
+    h('p', { class: 'muted' }, u.error || UPDATE_TEXT[u.state] || ''),
+    switchRow('עדכון אוטומטי', 'גרסה חדשה יורדת לבד ומותקנת כשהאפליקציה סגורה', u.auto, async (on) => renderUpdate(await S.platform.updateAuto(on))),
+    h('div', { class: 'row' }, check));
+}
+
+async function checkUpdate() { renderUpdate(await S.platform.updateCheck()); }
+
+async function startUpdates() {
+  if (!S.platform.updateStatus) return;
+  const u = await S.platform.updateStatus().catch(() => null);
+  if (!u) return;
+  renderUpdate(u);
+  const run = () => S.update.auto && checkUpdate().catch(() => {});
+  setTimeout(run, 8000); // קודם המדידה, אחר כך העדכון
+  setInterval(run, 6 * 3600 * 1000);
+  document.addEventListener('visibilitychange', async () => { if (!document.hidden) renderUpdate(await S.platform.updateStatus()); });
+}
+
 // ------------------------------------------------------------------ ניווט ואתחול
 
 function show(name) {
@@ -660,6 +697,7 @@ async function start() {
   document.fonts?.ready.then(() => view.draw());
   if (S.platform.caps.shield) S.shield = await S.platform.shieldStatus().catch(() => S.shield);
   tick();
+  startUpdates();
   if (S.platform.name === 'browser' && 'serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('service-worker.js').catch(() => {});
   }

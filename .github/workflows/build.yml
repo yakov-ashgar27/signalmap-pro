@@ -1,10 +1,10 @@
 # בונה את קובצי ההתקנה בענן של GitHub, בלי להתקין כלים במחשב.
-# הקבצים מופיעים ב-Artifacts של הריצה; דחיפת תגית (v1.0.0) מפרסמת אותם גם ב-Releases.
+# הקבצים מופיעים ב-Artifacts של הריצה. כשמספר הגרסה עלה וקיים מפתח חתימה קבוע,
+# הגרסה מתפרסמת ב-Releases, ומשם האפליקציות מתעדכנות לבד.
 name: build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -42,6 +42,8 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,16 +51,16 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: signing key (optional)
+        id: key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "SIGNALMAP_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
           fi
       - run: bash scripts/build-android.sh
-        env:
-          SIGNALMAP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - uses: actions/upload-artifact@v4
         with:
           name: SignalMapPro-Android
@@ -66,14 +68,20 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' && needs.android.outputs.signed == 'true'
     needs: [windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: publish once per version
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already published"; exit 0; fi
+          node scripts/make-manifest.mjs out
+          gh release create "$tag" out/* --target "$GITHUB_SHA" --title "SignalMap Pro $tag" --generate-notes

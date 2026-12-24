@@ -4,24 +4,24 @@
 
 ## דרך א: בנייה בענן (ללא התקנת כלים)
 
-1. יוצרים מאגר ב-GitHub ומעלים אליו את תוכן התיקייה, כולל `.github`:
+כל דחיפה ל-`main` בונה את שתי הגרסאות ב-Actions, והקבצים מופיעים תחת **Artifacts**.
+
+### פרסום גרסה שמתעדכנת לבד
+
+חד־פעמי: מוסיפים ב-Settings > Secrets and variables > Actions סוד בשם `KEYSTORE_BASE64`, שמכיל את מפתח החתימה.
+
+בכל גרסה:
 
 ```bash
-git init -b main
-git add .
-git commit -m "SignalMap Pro 1.0.0"
-git remote add origin https://github.com/USER/signalmap-pro.git
-git push -u origin main
+node scripts/set-version.mjs 1.3.0
+git commit -am "1.3.0" && git push
 ```
 
-2. בלשונית **Actions** הבנייה מתחילה מעצמה.
-3. בסיום מורידים מעמוד הריצה, תחת **Artifacts**, את `SignalMapPro-Windows` ואת `SignalMapPro-Android`.
-4. לקישור הורדה קבוע ב-Releases:
+כשהבנייה מצליחה, הגרסה מתפרסמת ב-Releases עם `update.json`, והאפליקציות מוצאות אותה.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+- **אנדרואיד:** בדיקה בפתיחה ובכל 6 שעות. ב-Android 12 ומעלה ההתקנה שקטה, כדקה אחרי שיוצאים מהאפליקציה; בגרסאות קודמות יש אישור של המערכת. בפעם הראשונה מאשרים "התקנת אפליקציות לא מוכרות". כשהמגן פועל ההתקנה ממתינה.
+- **Windows:** ההתקנה מתבצעת כשסוגרים את התוכנה. גרסה ניידת רק מודיעה.
+- **אימות:** ‏HTTPS ו-SHA-256, ובאנדרואיד גם החתימה. עדכון עובד רק כל עוד המאגר ציבורי.
 
 ## דרך ב: `SignalMapPro-Setup.exe` במחשב Windows
 
@@ -92,7 +92,7 @@ read -rs SIGNALMAP_KEYSTORE_PASSWORD && export SIGNALMAP_KEYSTORE_PASSWORD
 bash scripts/build-android.sh
 ```
 
-ב-GitHub: ‏Settings > Secrets > Actions, ומוסיפים `KEYSTORE_BASE64` (הפלט של `base64 -w0 signalmap.keystore`) ו-`KEYSTORE_PASSWORD`. אובדן המפתח מונע עדכונים, ולכן כדאי לגבות אותו.
+בבנייה בענן הסיסמה היא `signalmap`, וההגנה היא סודיות הקובץ עצמו. אובדן המפתח מונע עדכונים, ולכן צריך לגבות אותו. מי שמחזיק בו יכול לחתום על עדכון, ולכן אין להעלות אותו למאגר.
 
 ## PWA
 

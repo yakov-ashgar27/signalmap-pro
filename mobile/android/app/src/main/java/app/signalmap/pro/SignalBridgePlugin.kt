@@ -9,6 +9,8 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.webkit.URLUtil
@@ -38,10 +40,25 @@ class SignalBridgePlugin : Plugin() {
     private val pool: ExecutorService = Executors.newCachedThreadPool()
     private lateinit var reader: SignalReader
     private lateinit var probe: NetProbe
+    private lateinit var updater: Updater
+    private val main = Handler(Looper.getMainLooper())
+    private val quietInstall = Runnable { pool.execute { updater.installQuietly() } }
 
     override fun load() {
         reader = SignalReader(context, pool)
         probe = NetProbe(context)
+        updater = Updater(context)
+    }
+
+    override fun handleOnStart() {
+        Updater.foreground = true
+        main.removeCallbacks(quietInstall)
+    }
+
+    // דקה אחרי שיוצאים מהאפליקציה: עדכון שכבר ירד מותקן בלי להפריע
+    override fun handleOnStop() {
+        Updater.foreground = false
+        main.postDelayed(quietInstall, 60_000)
     }
 
     override fun handleOnDestroy() {
@@ -101,6 +118,7 @@ class SignalBridgePlugin : Plugin() {
     fun openSettings(call: PluginCall) {
         val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
         val wanted = when (call.getString("panel")) {
+            "updates" -> listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", context.packageName, null)), app)
             "wifi" -> listOf(Intent(Settings.ACTION_WIFI_SETTINGS))
             "location" -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             "cell" -> listOf(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
@@ -116,6 +134,29 @@ class SignalBridgePlugin : Plugin() {
             }
         }
         call.reject("מסך ההגדרות לא נמצא במכשיר הזה")
+    }
+
+    // ------------------------------------------------------------ עדכונים
+
+    @PluginMethod
+    fun updateStatus(call: PluginCall) = work(call) { updater.status() }
+
+    @PluginMethod
+    fun updateCheck(call: PluginCall) = work(call) {
+        updater.check()
+        updater.status()
+    }
+
+    @PluginMethod
+    fun updateInstall(call: PluginCall) = work(call) {
+        updater.install()
+        updater.status()
+    }
+
+    @PluginMethod
+    fun updateAuto(call: PluginCall) = work(call) {
+        updater.auto = call.getBoolean("on") ?: true
+        updater.status()
     }
 
     // ------------------------------------------------------------ מגן
