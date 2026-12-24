@@ -1,0 +1,12 @@
+{
+  "name": "signalmap-pro",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/engine.test.js",
+    "web": "npx --yes serve web",
+    "android:sync": "cd mobile && npm ci && npx cap sync android",
+    "android:apk": "cd mobile/android && ./gradlew assembleDebug"
+  }
+}

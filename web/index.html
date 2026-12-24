@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SignalMap Pro</title>
+<meta name="description" content="מיפוי קליטה, ניתוח רשת ואופטימיזציה של אינטרנט חלש ממכשיר אחד">
+<meta name="theme-color" content="#14171b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <h1>SignalMap <span>Pro</span></h1>
+  <div id="now" role="status"><b id="now-score">–</b><span id="now-text">מתחבר…</span></div>
+</header>
+
+<nav aria-label="מסכים">
+  <button data-view="map" aria-current="page"><svg viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z M9 4v13.5 M15 6.5V20"/></svg>מפה</button>
+  <button data-view="find"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>איתור</button>
+  <button data-view="live"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>מדידה</button>
+  <button data-view="opt"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/></svg>שיפור</button>
+  <button data-view="shield"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/></svg>מגן</button>
+</nav>
+
+<main>
+  <p id="sim-note" class="note" hidden>הדמיה: כל הנתונים מחושבים ואינם מהמכשיר שלך.</p>
+  <section id="view-map">
+    <div class="stage-col">
+      <div class="bar">
+        <button id="room" class="quiet" title="שם וגודל החלל"></button>
+        <span class="spacer"></span>
+        <button id="flip" class="toggle" aria-pressed="false">תלת־ממד</button>
+        <div class="seg" id="layers" role="group" aria-label="שכבה">
+          <button data-layer="score" aria-pressed="true">איכות</button>
+          <button data-layer="dbm" aria-pressed="false">עוצמה</button>
+        </div>
+      </div>
+      <p id="demo-note" class="note" hidden>מפת הדגמה: הערכים מחושבים ולא נמדדו. <button id="demo-close" class="link">למפה חדשה</button></p>
+      <p id="cmp-note" class="note" hidden><span></span> <button id="cmp-close" class="link">סיום ההשוואה</button></p>
+      <div id="stage"><canvas id="terrain" tabindex="0" hidden aria-label="מפת הקליטה בתלת־ממד. גרירה או מקשי החצים מסובבים."></canvas><span id="peak" hidden>BEST</span><canvas id="map" tabindex="0" aria-label="מפת קליטה. הקשה בוחרת נקודת מדידה, ומקשי החצים מזיזים אותה."></canvas></div>
+      <div id="legend"><span id="lo"></span><canvas id="scale" width="1024" height="1" aria-hidden="true"></canvas><span id="hi"></span><button id="contours" class="toggle" aria-pressed="true">קווי גובה</button></div>
+    </div>
+    <div class="side-col">
+      <div id="best" class="best"></div>
+      <div id="picked" hidden></div>
+      <div class="row"><button id="maps">מפות שמורות</button><button id="undo">ביטול דגימה</button><button id="export">ייצוא</button></div>
+    </div>
+    <div class="dock">
+      <div class="seg" id="mode" role="group" aria-label="אופן דגימה">
+        <button data-mode="point" aria-pressed="true">נקודה</button>
+        <button data-mode="walk" aria-pressed="false">הליכה</button>
+      </div>
+      <button id="sample" class="primary">דגימה</button>
+      <p id="hint"></p>
+    </div>
+  </section>
+
+  <section id="view-find" hidden>
+    <div class="find">
+      <div>
+        <h2>סונאר</h2>
+        <p class="muted">הולכים עם הטלפון ביד ומקשיבים: צפצוף מהיר וגבוה פירושו קליטה טובה יותר.</p>
+        <div id="dial"><div><b id="dial-value"></b><span id="dial-text"></span></div></div>
+        <div class="row"><button id="sonar" class="primary" aria-pressed="false">הפעלת הצליל</button><button id="peak-reset">איפוס השיא</button></div>
+      </div>
+      <div>
+        <h2>מכ"ם כיוון</h2>
+        <p id="radar-text" class="muted"></p>
+        <canvas id="radar" role="img" aria-label="עוצמת האות לפי כיוון"></canvas>
+        <div class="row"><button id="radar-go"></button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-live" hidden>
+    <div class="bar"><h2>מדידה חיה</h2><span class="spacer"></span>
+      <div class="seg" id="source" role="group" aria-label="מקור האות">
+        <button data-src="auto" aria-pressed="true">אוטומטי</button><button data-src="wifi" aria-pressed="false">Wi-Fi</button><button data-src="cell" aria-pressed="false">סלולר</button>
+      </div>
+    </div>
+    <p id="live-note" class="note" hidden></p>
+    <div id="readout"></div>
+    <div class="charts">
+      <figure id="fig-signal"><figcaption>עוצמת אות <bdi dir="ltr">(dBm)</bdi></figcaption><canvas id="c-signal" role="img"></canvas></figure>
+      <figure><figcaption>זמן תגובה <bdi dir="ltr">(ms)</bdi>, אדום: חבילה שאבדה</figcaption><canvas id="c-ping" role="img"></canvas></figure>
+    </div>
+    <dl id="details"></dl>
+    <div class="row"><button id="bw">מדידת רוחב פס</button><p id="bw-out" class="muted">ההורדה מתחילה ב-0.1MB ומגיעה עד 6MB בחיבור מהיר.</p></div>
+  </section>
+
+  <section id="view-opt" hidden>
+    <div class="bar"><h2>שיפור החיבור</h2><span class="spacer"></span><button id="diagnose" class="primary small">אבחון מלא</button></div>
+    <div id="advice"></div>
+    <div id="revert-row" class="note" hidden><span id="revert-text"></span> <button id="revert" class="link">להחזיר את ההגדרות הקודמות</button></div>
+    <div id="diag"></div>
+  </section>
+
+  <section id="view-shield" hidden>
+    <div class="bar"><h2>מגן קליטה חלשה</h2></div>
+    <div id="shield"></div>
+    <div id="queue"></div>
+  </section>
+</main>
+
+<dialog id="dlg"></dialog>
+<div id="toast" role="alert"></div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

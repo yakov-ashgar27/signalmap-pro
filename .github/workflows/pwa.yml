@@ -1,0 +1,16 @@
+# מפרסם את ה-PWA ב-GitHub Pages. מפעילים ידנית, אחרי Settings > Pages > Source: GitHub Actions.
+name: pwa
+on: workflow_dispatch
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web }
+      - uses: actions/deploy-pages@v4

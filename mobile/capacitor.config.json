@@ -1,0 +1,11 @@
+{
+  "appId": "app.signalmap.pro",
+  "appName": "SignalMap Pro",
+  "webDir": "../web",
+  "backgroundColor": "#14171b",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}
