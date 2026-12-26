@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.telephony.CellInfo
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
@@ -26,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import java.net.Inet4Address
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -47,9 +49,28 @@ class SignalReader(private val context: Context, private val executor: Executor)
         put("transport", transport())
         put("permission", hasLocation())
         put("location", locationOn())
+        network(this)
         if (hasLocation()) {
             put("wifi", wifiNow())
             put("cell", cellNow())
+        }
+    }
+
+    /** פרטים שמבדילים בין "אין קליטה" לבין "יש קליטה ואין אינטרנט". */
+    private fun network(out: JSObject) {
+        val active = connectivity.activeNetwork
+        val c = connectivity.getNetworkCapabilities(active)
+        out.put("validated", c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+        out.put("portal", c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true)
+        out.put("airplane", Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
+        val gateway = connectivity.getLinkProperties(active)?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway
+        out.put("gateway", gateway?.hostAddress)
+        try {
+            val tm = telephony()
+            out.put("sim", tm.simState != TelephonyManager.SIM_STATE_ABSENT)
+            if (Build.VERSION.SDK_INT >= 26) out.put("dataEnabled", tm.isDataEnabled)
+        } catch (_: Exception) {
+            // אין מודם, או שאין הרשאת טלפון: השדות פשוט חסרים
         }
     }
 
@@ -104,9 +125,14 @@ class SignalReader(private val context: Context, private val executor: Executor)
                 put("freq", r.frequency)
                 put("band", band)
                 put("channel", channel)
+                put("open", SECURED.none { r.capabilities.orEmpty().contains(it) })
             })
         }
         return out
+    }
+
+    private companion object {
+        val SECURED = listOf("WPA", "WEP", "RSN", "SAE", "EAP", "OWE")
     }
 
     // ------------------------------------------------------------ סלולר
@@ -141,8 +167,14 @@ class SignalReader(private val context: Context, private val executor: Executor)
         }
         val registered = cells.filter { it.isRegistered }
         val plmn = tm.networkOperator
-        val cell = registered.firstOrNull { plmnOf(it) == plmn } ?: registered.firstOrNull() ?: return null
+        val cell = registered.firstOrNull { plmnOf(it) == plmn } ?: registered.firstOrNull() ?: return foreignCell()
         return describe(cell)?.apply { put("operator", tm.networkOperatorName) }
+    }
+
+    /** הטלפון לא רשום לאף תא, אבל שומע תאים של רשתות אחרות. */
+    private fun foreignCell(): JSObject? {
+        val strongest = cells.mapNotNull { describe(it) }.filter { it.has("dbm") }.maxByOrNull { it.optInt("dbm", -200) } ?: return null
+        return JSObject().put("type", strongest.optString("type")).put("foreign", strongest.optInt("dbm"))
     }
 
     @Suppress("DEPRECATION")

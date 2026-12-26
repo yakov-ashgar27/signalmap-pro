@@ -17,6 +17,9 @@ const logScale = (x, good, bad) => clamp(100 * (1 - Math.log(Math.max(x, good) /
 
 export const rangeOf = (kind) => RANGES[kind] || RANGES.wifi;
 
+/** חלקו של האות בציון כשאין העברת נתונים. */
+const OFFLINE_CAP = 0.4;
+
 export function signalScore(kind, dbm) {
   const [lo, hi] = rangeOf(kind);
   return clamp(((dbm - lo) / (hi - lo)) * 100);
@@ -32,6 +35,8 @@ export const lossScore = (pct) => clamp(100 * Math.exp(-pct / 8));
 /**
  * רכיב שלא נמדד יוצא מהשקלול (המשקלים מנורמלים מחדש) ואינו מנוחש.
  * אובדן חבילות גם מכפיל את התוצאה: בלי חבילות אין חיבור, גם אם האות חזק.
+ * בלי אינטרנט הציון נקבע מהאות לבדו ומוגבל ל-40. כך המפה עדיין מראה איפה הסיכוי
+ * להתחבר טוב יותר, וכל נקודה שיש בה חיבור יציב נשארת מעליה.
  */
 export function qualityScore({ kind, dbm, sinr, ping, jitter, loss }) {
   const parts = {};
@@ -51,7 +56,7 @@ export function qualityScore({ kind, dbm, sinr, ping, jitter, loss }) {
   }
   if (!weight) return null;
   const base = sum / weight;
-  return Math.round(clamp(base * (1 - (loss ?? 0) / 100)));
+  return Math.round(clamp(Math.max(base * (1 - (loss ?? 0) / 100), OFFLINE_CAP * (parts.signal ?? 0))));
 }
 
 export function median(list) {

@@ -9,7 +9,9 @@ import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -35,9 +37,34 @@ class NetProbe(context: Context) {
         }
     }
 
-    fun ping(host: String, timeoutSec: Int): JSObject = JSObject().apply {
-        put("ms", echo(host, 32, timeoutSec).second)
-        put("method", "ICMP")
+    @Volatile private var icmpWorked = false
+    @Volatile private var misses = 0
+
+    /** ICMP. אם הוא מעולם לא נענה והרשת כן פותחת חיבורים, היא חוסמת Ping ועוברים ל-TCP. */
+    fun ping(host: String, timeoutSec: Int): JSObject {
+        val ms = echo(host, 32, timeoutSec).second
+        if (ms != null) icmpWorked = true
+        val fallback = if (ms == null && !icmpWorked && ++misses >= 3) tcp(host, timeoutSec) else null
+        return JSObject().apply {
+            put("ms", ms ?: fallback)
+            put("method", if (fallback != null) "TCP" else "ICMP")
+        }
+    }
+
+    /** מעבר לרשת אחרת: מתחילים לבדוק מחדש אם ICMP חסום. */
+    fun networkChanged() {
+        icmpWorked = false
+        misses = 0
+    }
+
+    private fun tcp(host: String, timeoutSec: Int): Double? = try {
+        Socket().use { s ->
+            val t0 = System.nanoTime()
+            s.connect(InetSocketAddress(host, 443), timeoutSec * 1000)
+            Math.round((System.nanoTime() - t0) / 1e5) / 10.0
+        }
+    } catch (_: Exception) {
+        null
     }
 
     fun mtu(host: String): JSObject = JSObject().apply {

@@ -112,7 +112,8 @@ class AndroidPlatform {
   async init() { await this.call('askPermissions').catch(() => {}); }
   askPermissions() { return this.call('askPermissions'); }
   snapshot() { return this.call('snapshot'); }
-  ping(host) { return this.call('ping', { host, timeout: 2 }); }
+  // הגשר של אנדרואיד משמיט שדות ריקים, ולכן חבילה שאבדה מגיעה בלי ms
+  async ping(host) { const r = await this.call('ping', { host, timeout: 2 }); return { ...r, ms: r.ms ?? null }; }
   async scan() { return (await this.call('scan')).networks; }
   async dns() { return (await this.call('dns')).servers; }
   mtu(host) { return this.call('mtu', { host }); }

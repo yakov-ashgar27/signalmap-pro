@@ -2,6 +2,7 @@ import { $, $$, h, ltr, toast, busy, lineChart } from './ui.js';
 import { LUT, DIFF_LUT, colorAt, distributeWalk } from './heatmap.js';
 import { qualityScore, pingStats, median, grade, rangeOf } from './score.js';
 import { advise, channelLoad } from './advice.js';
+import { isOnline, diagnoseOutage } from './outage.js';
 import { detectPlatform, measureBandwidth } from './platform.js';
 import { MapView } from './mapview.js';
 import { demoMap } from './demo.js';
@@ -61,7 +62,7 @@ async function tick() {
       S.platform.ping(PING_HOST).catch(() => ({ ms: null })),
     ]);
     const r = readSnapshot(snap);
-    const reading = { t: Date.now(), ...r, ms: r.net ? pong.ms : undefined };
+    const reading = { t: Date.now(), ...r, ms: r.net ? pong.ms ?? null : undefined, pong: pong.ms ?? null };
     S.history.push(reading);
     if (S.history.length > 180) S.history.shift();
 
@@ -72,11 +73,66 @@ async function tick() {
       hops: ids.filter((x, i) => i && x !== ids[i - 1]).length,
       score: qualityScore({ kind: r.kind, dbm: r.dbm, sinr: r.sinr, ...net }),
     };
+    await watchOutage(snap);
     renderNow();
     if (!$('#view-live').hidden) renderLive();
     if (!$('#view-opt').hidden && S.history.length % 5 === 0) renderAdvice();
   }
   setTimeout(tick, TICK);
+}
+
+/** מעקב אחרי ניתוק: אבחון כל עוד אין אינטרנט, והתראה כשהוא חוזר. */
+async function watchOutage(snap) {
+  if (S.platform.name === 'demo') return;
+  const online = isOnline(S.history.map((x) => x.pong), snap);
+  if (online == null) return;
+  if (online) {
+    if (S.outage) {
+      const sec = Math.round((Date.now() - S.outage.since) / 1000);
+      toast(`האינטרנט חזר אחרי ${sec < 90 ? `${sec} שניות` : `${Math.round(sec / 60)} דקות`}`);
+      finder.chime();
+      S.outage = null;
+      S.nearby = null;
+      $('#outage').hidden = true;
+    }
+    return;
+  }
+  S.outage ||= { since: Date.now(), checked: 0 };
+  // הנתב נבדק בנפרד: אם הוא עונה, התקלה אצל הספק ולא בקליטה
+  if (snap.gateway && snap.transport === 'wifi' && Date.now() - S.outage.checked > 6000) {
+    S.outage.checked = Date.now();
+    S.outage.gatewayMs = (await S.platform.ping(snap.gateway).catch(() => null))?.ms ?? null;
+  }
+  renderOutage(diagnoseOutage({ ...S.live, gatewayMs: S.outage.gatewayMs, shieldOn: S.shield.on }));
+}
+
+function renderOutage(d) {
+  const box = $('#outage');
+  const key = JSON.stringify([d.title, d.why, S.nearby]);
+  if (!box.hidden && box.dataset.key === key) return; // לא מחליפים כפתור בזמן לחיצה
+  box.dataset.key = key;
+  box.hidden = false;
+  const can = d.actions.filter((a) => (a.type === 'wifiScan' ? S.platform.caps.scan : a.type !== 'settings' || S.platform.openSettings));
+  box.replaceChildren(h('b', {}, d.title), h('p', {}, d.why),
+    S.nearby ? h('p', {}, S.nearby) : null,
+    h('div', { class: 'row' }, can.map((a, i) => h('button', { class: i ? '' : 'primary', onclick: (e) => outageAction(a, e.currentTarget) }, a.label))),
+    h('small', {}, 'המפה, הסונאר ומדידת האות ממשיכים לעבוד בלי אינטרנט.'));
+}
+
+async function outageAction(a, button) {
+  if (a.type === 'find') return show('find');
+  await busy(button, 'רגע…', async () => {
+    if (a.type === 'settings') await S.platform.openSettings(a.panel);
+    if (a.type === 'permissions' && !(await S.platform.askPermissions()).granted) await S.platform.openSettings('app');
+    if (a.type === 'shieldOff') await setShield(false);
+    if (a.type === 'wifiScan') {
+      const list = await S.platform.scan();
+      const open = list.filter((n) => n.open && n.ssid).sort((x, y) => y.dbm - x.dbm);
+      S.nearby = !list.length ? 'לא נמצאו רשתות Wi-Fi. ייתכן שה-Wi-Fi כבוי.'
+        : !open.length ? `נמצאו ${list.length} רשתות, וכולן דורשות סיסמה.`
+        : `רשתות פתוחות: ${open.slice(0, 3).map((n) => `${n.ssid} (\u2066${n.dbm} dBm\u2069)`).join(', ')}. ברשת פתוחה לא נכנסים לבנק ולא מזינים סיסמאות.`;
+    }
+  });
 }
 
 function renderNow() {
@@ -85,7 +141,7 @@ function renderNow() {
   b.textContent = score ?? '–';
   b.style.background = score == null ? '' : colorAt(score / 100);
   b.style.color = score == null ? '' : score > 42 ? '#10130d' : '#fff';
-  $('#now-text').replaceChildren(transport === 'none' ? 'אין חיבור' : grade(score).text, ...(dbm == null ? [] : [h('br'), ltr(`${dbm} dBm`)]));
+  $('#now-text').replaceChildren(S.outage || transport === 'none' ? 'אין אינטרנט' : grade(score).text, ...(dbm == null ? [] : [h('br'), ltr(`${dbm} dBm`)]));
 }
 
 function renderLive() {
@@ -215,7 +271,7 @@ function renderMap() {
   } else {
     const p = view.best;
     best.replaceChildren(...[
-      h('p', {}, h('strong', {}, `הנקודה הטובה ביותר, ציון ${Math.round(p.v)}`)),
+      h('p', {}, h('strong', {}, map.samples.every((s) => s.loss === 100) ? 'כאן האות הכי חזק, אבל באף נקודה לא היה אינטרנט' : `הנקודה הטובה ביותר, ציון ${Math.round(p.v)}`)),
       h('p', {}, metres(p)),
       h('p', {}, view.next.d > 1.2
         ? `${n} דגימות מכסות ${view.coverage}% מהשטח. המדידה הבאה שתתרום הכי הרבה: ${metres(view.next)}.`

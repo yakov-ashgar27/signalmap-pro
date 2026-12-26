@@ -155,3 +155,12 @@ nav { grid-template-columns: repeat(5, 1fr); }
 }
 #update { max-width: 828px; margin: 12px 16px 0; }
 #about { margin-top: 28px; }
+
+#outage { max-width: 828px; margin: 12px 16px 0; padding: 14px 16px; border-radius: 10px; background: #43211d; }
+#outage b { font-size: 18px; }
+#outage p { margin-top: 4px; font-size: 15px; }
+#outage .row { margin-top: 12px; }
+#outage button { background: #5d302a; border-color: #8a4a41; }
+#outage .primary { background: var(--ink); border-color: var(--ink); }
+#outage small { display: block; margin-top: 10px; font-size: 14px; color: #dfb9b3; }
+@media (min-width: 900px) { #outage { margin: 16px 28px 0; } }

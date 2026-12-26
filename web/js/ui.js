@@ -12,7 +12,7 @@ export function h(tag, props = {}, ...children) {
     else if (k in el && typeof v !== 'string') el[k] = v;
     else el.setAttribute(k, v);
   }
-  el.append(...children.flat().filter((c) => c != null && c !== false));
+  el.append(...children.flat().filter((c) => c != null && c !== false && c !== ''));
   return el;
 }
 

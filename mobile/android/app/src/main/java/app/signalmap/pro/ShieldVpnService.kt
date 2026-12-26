@@ -2,6 +2,7 @@ package app.signalmap.pro
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.system.Os
@@ -29,6 +30,7 @@ class ShieldVpnService : VpnService() {
 
     private var tun: ParcelFileDescriptor? = null
     private var pool: ThreadPoolExecutor? = null
+    @Volatile private var lastGood: String? = null
     private val cache = object : LinkedHashMap<String, Cached>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Cached>?) = size > 1000
     }
@@ -41,6 +43,7 @@ class ShieldVpnService : VpnService() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         blocked = prefs.getStringSet(KEY_DOMAINS, null)?.toHashSet() ?: hashSetOf()
         upstream = prefs.getString(KEY_SERVER, null) ?: "1.1.1.1"
+        lastGood = null
         if (tun == null) startTunnel()
         return START_STICKY
     }
@@ -114,11 +117,14 @@ class ShieldVpnService : VpnService() {
             blockedCount.incrementAndGet()
             return DnsPacket.nxdomain(dns)
         }
-        val servers = arrayOf(upstream, BACKUP[upstream] ?: "8.8.8.8", upstream)
+        // יש רשתות שחוסמות DNS חיצוני. שם ה-DNS של הרשת עצמה הוא היחיד שעונה,
+        // ובלעדיו המגן היה מנתק את הגלישה. השרת האחרון שענה נבדק ראשון.
+        val servers = (listOfNotNull(lastGood) + upstream + (BACKUP[upstream] ?: "8.8.8.8") + networkDns()).distinct().take(4)
         for ((attempt, server) in servers.withIndex()) {
             if (attempt > 0) retries.incrementAndGet()
             val answer = ask(server, dns, 1200 + attempt * 900) ?: continue
             if (attempt > 0) rescued.incrementAndGet()
+            lastGood = server
             synchronized(cache) { cache[key] = Cached(answer, System.currentTimeMillis()) }
             return answer
         }
@@ -126,6 +132,14 @@ class ShieldVpnService : VpnService() {
         if (System.currentTimeMillis() - old.at > STALE_LIMIT_MS) return null
         stale.incrementAndGet()
         return DnsPacket.withId(old.answer, dns)
+    }
+
+    /** האפליקציה מוחרגת מה-VPN, ולכן הרשת הפעילה שלה היא הרשת האמיתית. */
+    private fun networkDns(): List<String> = try {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        manager.getLinkProperties(manager.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress }.filter { it != VIRTUAL_DNS }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     private fun ask(server: String, dns: ByteArray, timeoutMs: Int): ByteArray? = try {

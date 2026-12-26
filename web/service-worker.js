@@ -2,7 +2,7 @@
 const CACHE = 'signalmap-v1.2.0';
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/app.css', 'data/blocklist.json',
-  'js/app.js', 'js/ui.js', 'js/platform.js', 'js/mapview.js', 'js/heatmap.js', 'js/score.js', 'js/advice.js', 'js/demo.js', 'js/locate.js', 'js/terrain.js', 'js/finder.js',
+  'js/app.js', 'js/ui.js', 'js/platform.js', 'js/mapview.js', 'js/heatmap.js', 'js/score.js', 'js/advice.js', 'js/demo.js', 'js/locate.js', 'js/terrain.js', 'js/finder.js', 'js/outage.js',
   'fonts/heebo-hebrew-wght-normal.woff2', 'fonts/heebo-latin-wght-normal.woff2', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

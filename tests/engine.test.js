@@ -73,10 +73,11 @@ test('הליכה: קריאות מתפזרות לפי זמן', () => {
   assert.ok(Math.abs(g[0].x - 0.25) < 1e-9 && Math.abs(g[9].x - 4.75) < 1e-9);
 });
 
-test('ציון: רכיב חסר לא מנוחש, ואובדן מלא נותן 0', () => {
+test('ציון: רכיב חסר לא מנוחש, ובלי אינטרנט הציון מוגבל', () => {
   assert.equal(qualityScore({ kind: 'wifi' }), null);
   assert.equal(qualityScore({ kind: 'wifi', dbm: -45 }), 100);
-  assert.equal(qualityScore({ kind: 'wifi', dbm: -45, loss: 100 }), 0);
+  assert.equal(qualityScore({ kind: 'wifi', loss: 100 }), 0);
+  assert.equal(qualityScore({ kind: 'wifi', dbm: -45, loss: 100 }), 40);
   const good = qualityScore({ kind: 'wifi', dbm: -50, ping: 25, jitter: 2, loss: 0 });
   const bad = qualityScore({ kind: 'wifi', dbm: -82, ping: 300, jitter: 60, loss: 12 });
   assert.ok(good > 85 && bad < 35, `${good} ${bad}`);
@@ -157,4 +158,34 @@ test('מספר הגרסה זהה בכל הפלטפורמות', () => {
   assert.ok(read('desktop/signalmap/__init__.py').includes(`"${version}"`));
   assert.ok(read('desktop/installer.iss').includes(`AppVersion "${version}"`));
   assert.ok(read('web/service-worker.js').includes(`v${version}'`));
+});
+
+import { isOnline, diagnoseOutage } from '../web/js/outage.js';
+
+test('בלי אינטרנט המפה עדיין מבדילה בין נקודות', () => {
+  const at = (dbm, rest) => qualityScore({ kind: 'LTE', dbm, ...rest });
+  assert.ok(at(-90, { loss: 100 }) > at(-115, { loss: 100 }) + 10);
+  assert.ok(at(-100, { ping: 60, jitter: 15, loss: 0 }) > at(-80, { loss: 100 }));
+});
+
+test('זיהוי ניתוק: חבילה בודדת לא נחשבת, וחיבור שאושר דורש יותר ראיות', () => {
+  assert.equal(isOnline([], {}), null);
+  assert.equal(isOnline([null, null, null], {}), null);
+  assert.equal(isOnline([null, null, 40, null], {}), true);
+  assert.equal(isOnline([null, null, null, null], {}), false);
+  assert.equal(isOnline([null, null, null, null], { validated: true }), null);
+  assert.equal(isOnline([30], { transport: 'none' }), false);
+});
+
+test('אבחון ניתוק לפי שכבה', () => {
+  const t = (x) => diagnoseOutage(x).title;
+  assert.match(t({ transport: 'none', airplane: true }), /טיסה/);
+  assert.match(t({ transport: 'wifi', wifi: { dbm: -50 }, gatewayMs: 3 }), /הנתב עובד/);
+  assert.match(t({ transport: 'wifi', wifi: { dbm: -85 } }), /חלש מדי/);
+  assert.match(t({ transport: 'wifi', wifi: { dbm: -50 }, portal: true }), /כניסה/);
+  assert.match(t({ transport: 'none', dataEnabled: false }), /כבויים/);
+  assert.match(t({ transport: 'none', kind: 'LTE', dbm: null }), /שום קליטה/);
+  assert.match(t({ transport: 'none', kind: 'LTE', dbm: null, cell: { foreign: -90 } }), /המפעיל שלך/);
+  assert.equal(diagnoseOutage({ transport: 'cellular', kind: 'LTE', dbm: -95, shieldOn: true }).actions[0].type, 'shieldOff');
+  assert.match(t({ transport: 'cellular', kind: 'LTE', dbm: -118 }), /חלש מדי/);
 });

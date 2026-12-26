@@ -98,6 +98,26 @@ export class Finder {
     this.beepTimer = setTimeout(() => this.beep(), 950 - 850 * (this.level ?? 0));
   }
 
+  /** שני צלילים עולים ורטט: האינטרנט חזר. הדפדפן מתיר צליל רק אחרי מגע ראשון במסך. */
+  chime() {
+    navigator.vibrate?.([200, 100, 200]);
+    try {
+      this.audio ||= new (window.AudioContext || window.webkitAudioContext)();
+      this.audio.resume();
+      const t = this.audio.currentTime;
+      for (const [at, hz] of [[0, 660], [0.18, 990]]) {
+        const osc = this.audio.createOscillator();
+        const gain = this.audio.createGain();
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(0.3, t + at);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.3);
+        osc.connect(gain).connect(this.audio.destination);
+        osc.start(t + at);
+        osc.stop(t + at + 0.32);
+      }
+    } catch { /* בלי צליל: ההודעה והרטט מספיקים */ }
+  }
+
   // ---------------------------------------------------------------- מכ"ם
 
   async toggleRadar() {

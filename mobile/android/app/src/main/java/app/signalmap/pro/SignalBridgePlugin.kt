@@ -41,6 +41,7 @@ class SignalBridgePlugin : Plugin() {
     private lateinit var reader: SignalReader
     private lateinit var probe: NetProbe
     private lateinit var updater: Updater
+    @Volatile private var lastNetwork = ""
     private val main = Handler(Looper.getMainLooper())
     private val quietInstall = Runnable { pool.execute { updater.installQuietly() } }
 
@@ -91,7 +92,15 @@ class SignalBridgePlugin : Plugin() {
     private fun permissionsDone(call: PluginCall) = call.resolve(JSObject().put("granted", reader.hasLocation()))
 
     @PluginMethod
-    fun snapshot(call: PluginCall) = work(call) { reader.snapshot() }
+    fun snapshot(call: PluginCall) = work(call) {
+        reader.snapshot().also {
+            val network = it.optString("transport") + it.optString("gateway")
+            if (network != lastNetwork) {
+                lastNetwork = network
+                probe.networkChanged()
+            }
+        }
+    }
 
     @PluginMethod
     fun scan(call: PluginCall) = work(call) {
@@ -119,6 +128,7 @@ class SignalBridgePlugin : Plugin() {
         val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
         val wanted = when (call.getString("panel")) {
             "updates" -> listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", context.packageName, null)), app)
+            "airplane" -> listOf(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
             "wifi" -> listOf(Intent(Settings.ACTION_WIFI_SETTINGS))
             "location" -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             "cell" -> listOf(Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
