@@ -18,10 +18,10 @@
 </header>
 
 <nav aria-label="מסכים">
-  <button data-view="map" aria-current="page"><svg viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z M9 4v13.5 M15 6.5V20"/></svg>מפה</button>
+  <button data-view="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 20v-4M9.3 20v-8M14.7 20V8M20 20V4"/></svg>מצב</button>
+  <button data-view="map"><svg viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z M9 4v13.5 M15 6.5V20"/></svg>מפה</button>
   <button data-view="find"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>איתור</button>
   <button data-view="live"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>מדידה</button>
-  <button data-view="opt"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/></svg>שיפור</button>
   <button data-view="shield"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/></svg>מגן</button>
 </nav>
 
@@ -29,7 +29,21 @@
   <div id="outage" role="status" hidden></div>
   <p id="update" class="note" hidden><span></span> <button class="link"></button></p>
   <p id="sim-note" class="note" hidden>הדמיה: כל הנתונים מחושבים ואינם מהמכשיר שלך.</p>
-  <section id="view-map">
+  <section id="view-home">
+    <div id="verdict" role="status"></div>
+    <div class="bar strip-head"><h2 id="strip-title">יציבות החיבור</h2></div>
+    <canvas id="strip" role="img" aria-label="ציר הזמן של החיבור"></canvas>
+    <div class="strip-foot"><span id="strip-from"></span><span>עכשיו</span></div>
+    <p id="strip-text" class="muted"></p>
+    <div id="monitor"></div>
+    <div id="cells"></div>
+    <div class="bar" id="more"><h2>עוד דברים לשפר</h2><span class="spacer"></span><button id="diagnose" class="small">בדיקה מעמיקה</button></div>
+    <div id="advice"></div>
+    <div id="revert-row" class="note" hidden><span id="revert-text"></span> <button id="revert" class="link">להחזיר את ההגדרות הקודמות</button></div>
+    <div id="diag"></div>
+  </section>
+
+  <section id="view-map" hidden>
     <div class="stage-col">
       <div class="bar">
         <button id="room" class="quiet" title="שם וגודל החלל"></button>
@@ -92,13 +106,6 @@
     <dl id="details"></dl>
     <div class="row"><button id="bw">מדידת רוחב פס</button><p id="bw-out" class="muted">ההורדה מתחילה ב-0.1MB ומגיעה עד 6MB בחיבור מהיר.</p></div>
     <div id="about"></div>
-  </section>
-
-  <section id="view-opt" hidden>
-    <div class="bar"><h2>שיפור החיבור</h2><span class="spacer"></span><button id="diagnose" class="primary small">אבחון מלא</button></div>
-    <div id="advice"></div>
-    <div id="revert-row" class="note" hidden><span id="revert-text"></span> <button id="revert" class="link">להחזיר את ההגדרות הקודמות</button></div>
-    <div id="diag"></div>
   </section>
 
   <section id="view-shield" hidden>

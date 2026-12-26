@@ -189,3 +189,46 @@ test('אבחון ניתוק לפי שכבה', () => {
   assert.equal(diagnoseOutage({ transport: 'cellular', kind: 'LTE', dbm: -95, shieldOn: true }).actions[0].type, 'shieldOff');
   assert.match(t({ transport: 'cellular', kind: 'LTE', dbm: -118 }), /חלש מדי/);
 });
+
+import { summarize, verdict, mapDoubt, mergeSample } from '../web/js/timeline.js';
+
+const line = (n, f) => Array.from({ length: n }, (_, i) => ({ t: i * 3000, kind: 'LTE', id: 'a', band: '3', dbm: -90, sinr: 12, on: true, ms: 40, ...f(i) }));
+const live = { kind: 'LTE', dbm: -90, sinr: 12, ping: 40, jitter: 8, loss: 0 };
+
+test('ציר זמן: ניתוקים, זמן מחובר והפסקה ברישום', () => {
+  const s = summarize(line(101, (i) => ({ on: i < 40 || i >= 60 })));
+  assert.deepEqual([s.drops, s.uptime, s.longest], [1, 80, 60000]);
+  const gap = summarize([{ t: 0, on: true }, { t: 3000, on: true }, { t: 3600000, on: true }]);
+  assert.ok(gap.minutes < 1);
+  assert.equal(summarize([]).uptime, null);
+});
+
+test('מסקנה: קפיצה לאנטנה גרועה, ניתוקים, הפרעות, תקין', () => {
+  const hop = line(100, (i) => (i % 20 < 10 ? {} : { id: 'b', band: '28', dbm: -112, on: false, ms: null }));
+  const v = verdict(live, summarize(hop));
+  assert.ok(v.title.includes('קופץ') && v.why.includes('Band 3') && v.why.includes('Band 28'), v.why);
+  assert.match(verdict(live, summarize(line(100, (i) => ({ on: i % 10 < 6 })))).title, /מתנתק/);
+  assert.match(verdict({ ...live, sinr: 0 }, summarize(line(100, () => ({})))).title, /הפרעות/);
+  assert.match(verdict({ ...live, dbm: -115 }, summarize(line(100, () => ({})))).title, /על הקצה/);
+  assert.equal(verdict(live, summarize(line(100, () => ({})))).level, 'good');
+  assert.equal(verdict(live, summarize(line(3, () => ({})))).level, 'wait');
+});
+
+test('ספק במפה: אינטרנט שבא והולך, חדר אחיד, ומפה אמינה', () => {
+  const pt = (x, y, dbm, loss, id = 'a') => ({ x, y, dbm, loss, id, sd: 2, n: 8 });
+  // המפה מהשטח: נקודה אחת עם אינטרנט, ולידה נקודה בלי
+  assert.equal(mapDoubt([pt(5.7, 4.6, -95, 0), pt(5.2, 4.9, -99, 100), pt(3, 3.3, -99, 100), pt(0.5, 0.2, -99, 100)]).id, 'time');
+  assert.equal(mapDoubt([{ ...pt(5.7, 4.6, -85, 0), n: 16 }, pt(5.2, 4.9, -99, 100), pt(3, 3.3, -99, 100), pt(0.5, 0.2, -109, 100)]), null);
+  assert.equal(mapDoubt([pt(0, 0, -84, 0), pt(3, 1, -85, 0), pt(5, 4, -83, 0)]).id, 'flat');
+  assert.equal(mapDoubt([pt(0, 0, -84, 0), pt(3, 1, -98, 0), pt(5, 4, -110, 0)]), null);
+  assert.equal(mapDoubt([pt(0, 0, -84, 0), pt(3, 1, -98, 0, 'b'), pt(5, 4, -110, 0)]).id, 'cells');
+});
+
+test('מדידה חוזרת מתמזגת לממוצע משוקלל', () => {
+  const list = [{ x: 1, y: 1, dbm: -90, loss: 0, ping: 40, jitter: 5, n: 8, sd: 1 }];
+  const r = mergeSample(list, { x: 1.1, y: 1, dbm: -100, loss: 100, ping: null, jitter: null, n: 8, sd: 1 });
+  assert.ok(r.merged && list.length === 1);
+  assert.deepEqual([list[0].dbm, list[0].loss, list[0].n, list[0].sd], [-95, 50, 16, 5]);
+  mergeSample(list, { x: 4, y: 4, dbm: -80, n: 8 });
+  assert.equal(list.length, 2);
+});

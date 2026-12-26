@@ -164,3 +164,25 @@ nav { grid-template-columns: repeat(5, 1fr); }
 #outage .primary { background: var(--ink); border-color: var(--ink); }
 #outage small { display: block; margin-top: 10px; font-size: 14px; color: #dfb9b3; }
 @media (min-width: 900px) { #outage { margin: 16px 28px 0; } }
+
+/* מסך מצב */
+body[data-view=home] #outage { display: none; }
+#verdict { padding: 20px; border-radius: 14px; background: var(--panel); }
+#verdict b { display: block; font-size: 26px; line-height: 1.2; }
+#verdict p { margin-top: 8px; font-size: 17px; }
+#verdict small { display: block; margin-top: 12px; font-size: 14px; opacity: .85; }
+#verdict .row > button { min-height: 52px; font-size: 17px; }
+#verdict[data-level=good] { background: #123c2b; }
+#verdict[data-level=fair] { background: #453512; }
+#verdict[data-level=bad] { background: #4a211c; }
+#verdict[data-level] .row button { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); }
+#verdict[data-level] .row .primary { background: var(--ink); border-color: var(--ink); color: #14171b; }
+.strip-head { margin: 28px 0 4px; }
+#strip { display: block; width: 100%; height: 76px; border-radius: 6px; background: var(--panel); }
+.strip-foot { display: flex; justify-content: space-between; direction: ltr; font-size: 13px; color: var(--muted); margin-top: 4px; }
+#strip-text { margin-top: 6px; }
+#cells h3 { margin-top: 20px; }
+#more { margin-top: 32px; }
+.doubt { padding: 12px 14px; border-radius: 10px; background: #453512; margin-bottom: 12px; }
+.doubt p { color: var(--ink) !important; font-size: 15px; margin-top: 4px; }
+.doubt button { margin-top: 10px; }

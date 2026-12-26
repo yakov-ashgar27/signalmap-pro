@@ -95,7 +95,7 @@ export function advise({ caps = {}, live = {}, scan = null, dns = null, mtu = nu
   if (!shieldOn && caps.shield && live.score != null && live.score < 45) {
     add(2, 'shield', 'להפעיל את מגן הקליטה', 'חסימת פרסומות ותעבורת רקע משאירה את רוחב הפס המועט למה שצריך עכשיו.', { type: 'shield', label: 'להפעיל' });
   }
-  if (best && live.score != null && best.score - live.score >= 15) {
+  if (best && live.score != null && best.score - live.score >= 15 && !best.doubt) {
     add(2, 'spot', 'לעבור לנקודה הטובה במפה', `הציון שם ${Math.round(best.score)}, לעומת ${live.score} כאן: ${best.text}.`, { type: 'map', label: 'למפה' });
   }
   return out.sort((a, b) => b.level - a.level);

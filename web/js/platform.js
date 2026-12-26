@@ -123,6 +123,12 @@ class AndroidPlatform {
   addDownload(url) { return this.call('addDownload', { url }); }
   removeDownload(id) { return this.call('removeDownload', { id: String(id) }); }
   openSettings(panel) { return this.call('openSettings', { panel }); }
+  monitorStart() { return this.call('monitorStart'); }
+  monitorStop() { return this.call('monitorStop'); }
+  async monitorLog(since) {
+    const r = await this.call('monitorLog', { since });
+    return { on: r.on, points: r.points.map((p) => ({ dbm: null, id: null, band: null, sinr: null, ms: null, ...p, on: p.on ?? null })) };
+  }
   updateStatus() { return this.call('updateStatus'); }
   updateCheck() { return this.call('updateCheck'); }
   updateInstall() { return this.call('updateInstall'); }

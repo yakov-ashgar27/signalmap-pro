@@ -140,7 +140,7 @@ class Updater(private val context: Context) {
 
     /** התקנה שקטה כשהאפליקציה ברקע. */
     fun installQuietly() {
-        if (!auto || Build.VERSION.SDK_INT < 31 || !allowed() || ready() == null || ShieldVpnService.running) return
+        if (!auto || Build.VERSION.SDK_INT < 31 || !allowed() || ready() == null || ShieldVpnService.running || MonitorService.running) return
         try { install() } catch (_: Exception) { }
     }
 

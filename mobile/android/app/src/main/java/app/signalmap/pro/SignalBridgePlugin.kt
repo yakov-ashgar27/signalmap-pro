@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.util.Base64
 import android.webkit.URLUtil
 import androidx.activity.result.ActivityResult
+import androidx.core.content.ContextCompat
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -33,6 +34,7 @@ import java.util.concurrent.Executors
     permissions = [
         Permission(alias = "location", strings = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION]),
         Permission(alias = "phone", strings = [Manifest.permission.READ_PHONE_STATE]),
+        Permission(alias = "notify", strings = [Manifest.permission.POST_NOTIFICATIONS]),
     ],
 )
 class SignalBridgePlugin : Plugin() {
@@ -144,6 +146,40 @@ class SignalBridgePlugin : Plugin() {
             }
         }
         call.reject("מסך ההגדרות לא נמצא במכשיר הזה")
+    }
+
+    // ------------------------------------------------------------ מעקב רציף
+
+    @PluginMethod
+    fun monitorStart(call: PluginCall) {
+        if (!reader.hasLocation()) return call.reject("למעקב נדרשת הרשאת מיקום, כי אנדרואיד מוסרת רק איתה את נתוני האנטנות")
+        // בלי הרשאת התראות המעקב עובד, אבל לא תישמע התראה
+        if (Build.VERSION.SDK_INT >= 33) requestPermissionForAliases(arrayOf("notify"), call, "notifyDone") else launchMonitor(call)
+    }
+
+    @PermissionCallback
+    private fun notifyDone(call: PluginCall) = launchMonitor(call)
+
+    private fun launchMonitor(call: PluginCall) {
+        ContextCompat.startForegroundService(context, Intent(context, MonitorService::class.java))
+        waitForMonitor(call, true)
+    }
+
+    @PluginMethod
+    fun monitorStop(call: PluginCall) {
+        context.stopService(Intent(context, MonitorService::class.java))
+        waitForMonitor(call, false)
+    }
+
+    private fun waitForMonitor(call: PluginCall, on: Boolean) = work(call) {
+        repeat(30) { if (MonitorService.running != on) Thread.sleep(100) }
+        check(MonitorService.running == on) { "אנדרואיד לא אפשרה להפעיל את המעקב" }
+        JSObject().put("on", on)
+    }
+
+    @PluginMethod
+    fun monitorLog(call: PluginCall) = work(call) {
+        JSObject().put("on", MonitorService.running).put("points", MonitorService.since(call.data.optLong("since", 0)))
     }
 
     // ------------------------------------------------------------ עדכונים

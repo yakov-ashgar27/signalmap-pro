@@ -1,9 +1,10 @@
 import { $, $$, h, ltr, toast, busy, lineChart } from './ui.js';
 import { LUT, DIFF_LUT, colorAt, distributeWalk } from './heatmap.js';
-import { qualityScore, pingStats, median, grade, rangeOf } from './score.js';
+import { qualityScore, signalScore, pingStats, median, grade, rangeOf } from './score.js';
 import { advise, channelLoad } from './advice.js';
 import { isOnline, diagnoseOutage } from './outage.js';
 import { detectPlatform, measureBandwidth } from './platform.js';
+import { summarize, verdict, mapDoubt, mergeSample } from './timeline.js';
 import { MapView } from './mapview.js';
 import { demoMap } from './demo.js';
 import { Terrain } from './terrain.js';
@@ -17,6 +18,8 @@ const S = {
   platform: null,
   source: 'auto',
   history: [], // {t, kind, dbm, ms, id, band}
+  log: [], // ציר הזמן: רשומה בכל כמה שניות, עד 8 שעות
+  monitor: false,
   live: {},
   map: null,
   mode: 'point',
@@ -74,11 +77,110 @@ async function tick() {
       score: qualityScore({ kind: r.kind, dbm: r.dbm, sinr: r.sinr, ...net }),
     };
     await watchOutage(snap);
+    addToLog(reading);
     renderNow();
+    if (!$('#view-home').hidden) renderHome();
     if (!$('#view-live').hidden) renderLive();
-    if (!$('#view-opt').hidden && S.history.length % 5 === 0) renderAdvice();
+    if (!$('#view-home').hidden && S.history.length % 5 === 0) renderAdvice();
   }
   setTimeout(tick, TICK);
+}
+
+// ------------------------------------------------------------------ מצב
+
+/** בזמן שהאפליקציה פתוחה נרשמת נקודה בכל 3 שניות; כשהמעקב פועל, הרישום מגיע מהשירות. */
+function addToLog(r) {
+  if (S.monitor) return;
+  const last = S.log.at(-1);
+  if (last && r.t - last.t < 3000) return;
+  const on = r.pong != null ? true : S.outage ? false : null;
+  S.log.push({ t: r.t, on, dbm: r.dbm, id: r.id, band: r.band, ms: r.pong, sinr: r.sinr, kind: r.kind });
+  if (S.log.length > 6000) S.log.shift();
+}
+
+async function pullMonitor() {
+  if (!S.platform.monitorLog || document.hidden) return;
+  const since = S.monitorSeen || 0;
+  const r = await S.platform.monitorLog(since).catch(() => null);
+  if (!r) return;
+  if (r.points.length) {
+    S.monitorSeen = r.points.at(-1).t;
+    const first = r.points[0].t;
+    S.log = [...S.log.filter((p) => p.t < first), ...r.points].slice(-6000);
+  }
+  if (S.monitor !== r.on) { S.monitor = r.on; renderMonitor(); }
+}
+
+/** בזמן ניתוק האבחון לפי שכבות קודם; אחרת המסקנה נגזרת מציר הזמן. */
+function currentVerdict(sum) {
+  if (S.outage?.found) return { level: 'bad', ...S.outage.found };
+  const recent = S.log.filter((p) => p.t > Date.now() - 15 * 60000);
+  return verdict(S.live, recent.length > 6 ? summarize(recent) : sum);
+}
+
+function renderHome() {
+  const sum = summarize(S.log);
+  const v = currentVerdict(sum);
+  const box = $('#verdict');
+  const key = JSON.stringify([v.title, v.why, S.nearby]);
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    box.dataset.level = v.level;
+    const can = allowed(v.actions || []);
+    box.replaceChildren(h('b', {}, v.title), h('p', {}, v.why), ...(S.nearby ? [h('p', {}, S.nearby)] : []),
+      ...(can.length ? [h('div', { class: 'row' }, can.map((a, i) => h('button', { class: i ? '' : 'primary', onclick: (e) => outageAction(a, e.currentTarget) }, a.label)))] : []));
+  }
+  drawStrip();
+  const long = Math.round(sum.longest / 1000);
+  $('#strip-text').textContent = sum.uptime == null ? 'אוסף נתונים.'
+    : `היה אינטרנט ${sum.uptime}% מהזמן. ${sum.drops ? `${sum.drops === 1 ? 'ניתוק אחד' : `${sum.drops} ניתוקים`}, הארוך ${long < 90 ? `${long} שניות` : `${Math.round(long / 60)} דקות`}.` : sum.uptime === 100 ? 'ללא ניתוקים.' : ''}${sum.swing >= 10 ? ` עוצמת האות השתנתה ב-\u2066${sum.swing} dB\u2069.` : ''}`;
+  const cells = sum.cells.filter((c) => c.share >= 3).slice(0, 4);
+  $('#cells').replaceChildren(...(cells.length > 1 ? [h('h3', {}, 'אנטנות שהטלפון השתמש בהן'),
+    h('dl', {}, cells.map((c, i) => h('div', {}, h('dt', {}, `${i + 1}. `, ltr(c.kind === 'wifi' ? `${c.band ?? '?'}GHz` : `${KIND_NAME[c.kind] || ''} Band ${c.band ?? '?'}`), c.dbm != null ? ', ' : '', c.dbm != null ? ltr(`${Math.round(c.dbm)} dBm`) : ''),
+      h('dd', {}, `${c.share}% מהזמן${c.uptime == null ? '' : `, אינטרנט ${c.uptime}%`}`))))] : []));
+}
+
+const allowed = (list) => list.filter((a) => (a.type === 'wifiScan' ? S.platform.caps.scan : a.type === 'shield' ? S.platform.caps.shield : a.type !== 'settings' || (S.platform.openSettings && (S.platform.name === 'android' || a.panel === 'wifi' || a.panel === 'location'))));
+
+/** רצועת זמן: גובה וצבע לפי עוצמת האות, אדום כהה מלא = לא היה אינטרנט, ריק = לא נמדד. */
+function drawStrip() {
+  const canvas = $('#strip');
+  const w = canvas.clientWidth, hgt = canvas.clientHeight;
+  if (!w) return;
+  const dpr = Math.min(3, devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(hgt * dpr);
+  const c = canvas.getContext('2d');
+  c.scale(dpr, dpr);
+  const now = Date.now();
+  const span = Math.max(3 * 60000, S.log.length ? now - S.log[0].t : 0);
+  $('#strip-from').textContent = `לפני ${span < 5400000 ? `${Math.round(span / 60000)} דק׳` : `${(span / 3600000).toFixed(1)} שעות`}`;
+  const cols = Math.floor(w / 4);
+  const bins = Array.from({ length: cols }, () => null);
+  for (const p of S.log) {
+    const from = Math.floor((1 - (now - p.t) / span) * cols);
+    const upto = Math.max(from, Math.floor((1 - (now - p.t - 6500) / span) * cols));
+    for (let i = Math.max(0, from); i <= Math.min(cols - 1, upto); i++) {
+      const b = bins[i] ||= { off: false, v: [] };
+      if (p.on === false) b.off = true;
+      if (p.dbm != null) b.v.push(signalScore(p.kind, p.dbm) / 100); else if (p.on) b.v.push(0.6);
+    }
+  }
+  bins.forEach((b, i) => {
+    if (!b) return;
+    const level = b.v.length ? b.v.reduce((x, y) => x + y, 0) / b.v.length : 0;
+    c.fillStyle = b.off ? '#7d1a1a' : colorAt(level);
+    const bar = b.off ? hgt : 10 + (hgt - 14) * level;
+    c.fillRect(i * 4, hgt - bar, 3, bar);
+  });
+}
+
+function renderMonitor() {
+  const p = S.platform;
+  $('#monitor').replaceChildren(...(p.monitorStart ? [switchRow('מעקב גם כשהמסך כבוי', 'מתריע כשהאינטרנט חוזר ורושם מתי ולמה הוא נופל. צורך סוללה, ונעצר לבד אחרי 8 שעות', S.monitor, async (on) => {
+    try { S.monitor = (await (on ? p.monitorStart() : p.monitorStop())).on; if (on) S.monitorSeen = 0; } catch (e) { toast(e.message, 'bad'); }
+    renderMonitor();
+  })] : []));
 }
 
 /** מעקב אחרי ניתוק: אבחון כל עוד אין אינטרנט, והתראה כשהוא חוזר. */
@@ -103,7 +205,8 @@ async function watchOutage(snap) {
     S.outage.checked = Date.now();
     S.outage.gatewayMs = (await S.platform.ping(snap.gateway).catch(() => null))?.ms ?? null;
   }
-  renderOutage(diagnoseOutage({ ...S.live, gatewayMs: S.outage.gatewayMs, shieldOn: S.shield.on }));
+  S.outage.found = diagnoseOutage({ ...S.live, gatewayMs: S.outage.gatewayMs, shieldOn: S.shield.on });
+  renderOutage(S.outage.found);
 }
 
 function renderOutage(d) {
@@ -112,7 +215,7 @@ function renderOutage(d) {
   if (!box.hidden && box.dataset.key === key) return; // לא מחליפים כפתור בזמן לחיצה
   box.dataset.key = key;
   box.hidden = false;
-  const can = d.actions.filter((a) => (a.type === 'wifiScan' ? S.platform.caps.scan : a.type !== 'settings' || S.platform.openSettings));
+  const can = allowed(d.actions);
   box.replaceChildren(h('b', {}, d.title), h('p', {}, d.why),
     ...(S.nearby ? [h('p', {}, S.nearby)] : []),
     h('div', { class: 'row' }, can.map((a, i) => h('button', { class: i ? '' : 'primary', onclick: (e) => outageAction(a, e.currentTarget) }, a.label))),
@@ -121,6 +224,7 @@ function renderOutage(d) {
 
 async function outageAction(a, button) {
   if (a.type === 'find') return show('find');
+  if (a.type === 'shield') { show('shield'); return setShield(true); }
   await busy(button, 'רגע…', async () => {
     if (a.type === 'settings') await S.platform.openSettings(a.panel);
     if (a.type === 'permissions' && !(await S.platform.askPermissions()).granted) await S.platform.openSettings('app');
@@ -270,7 +374,10 @@ function renderMap() {
     );
   } else {
     const p = view.best;
+    const doubt = map.demo ? null : mapDoubt(map.samples);
     best.replaceChildren(...[
+      doubt && h('div', { class: 'doubt' }, h('b', {}, doubt.title), h('p', {}, doubt.why),
+        doubt.id === 'time' && h('button', { onclick: () => recheck(p) }, 'למדוד שוב את הנקודה הטובה')),
       h('p', {}, h('strong', {}, map.samples.every((s) => s.loss === 100) ? 'כאן האות הכי חזק, אבל באף נקודה לא היה אינטרנט' : `הנקודה הטובה ביותר, ציון ${Math.round(p.v)}`)),
       h('p', {}, metres(p)),
       h('p', {}, view.next.d > 1.2
@@ -284,6 +391,19 @@ function renderMap() {
   renderPicked();
   $('#undo').disabled = !n || !!map.demo;
   renderDock();
+}
+
+/** מדידה חוזרת בדיוק באותה דגימה, כדי לבדוק אם התוצאה חוזרת על עצמה. */
+function recheck(p) {
+  if (!flat) setFlat(true);
+  const near = S.map.samples.reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a));
+  S.mode = 'point';
+  view.walk = null;
+  view.target = { x: near.x, y: near.y };
+  view.draw();
+  renderMap();
+  toast('עומדים בנקודה הכחולה ולוחצים "דגימה"');
+  scrollTo(0, 0);
 }
 
 function wallOf(p) {
@@ -313,7 +433,7 @@ function renderDock() {
   btn.disabled = S.map.demo || !flat || !!view.diff || (S.mode === 'point' ? !view.target : !walking);
   btn.textContent = S.mode === 'point' ? 'דגימה' : 'סיום הליכה';
   $('#hint').textContent = !flat ? 'גרירה מסובבת את המפה. כדי לדגום חוזרים למפה השטוחה.' : view.diff ? 'כדי לדגום מסיימים את ההשוואה.' : S.map.demo ? 'כדי למדוד, פותחים מפה חדשה.'
-    : S.mode === 'point' ? (view.target ? 'להחזיק את המכשיר יציב כחמש שניות.' : 'הקשה על המפה מסמנת היכן עומדים.')
+    : S.mode === 'point' ? (view.target ? 'להחזיק את המכשיר יציב כעשר שניות.' : 'הקשה על המפה מסמנת היכן עומדים.')
     : walking ? 'ללכת בקו ישר ובקצב אחיד, ולהקיש במפה בכל פנייה ובסוף.' : 'הקשה על נקודת ההתחלה מפעילה הקלטה רציפה.';
 }
 
@@ -324,7 +444,10 @@ function toSample(pos, readings, netReadings = readings) {
   const sinr = median(readings.filter((r) => r.sinr != null).map((r) => r.sinr));
   const net = pingStats(netReadings.filter((r) => r.ms !== undefined).map((r) => r.ms));
   const last = readings.at(-1);
-  return { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), dbm, ...net, score: qualityScore({ kind, dbm, sinr, ...net }), n: readings.length, id: last.id, band: last.band, t: last.t };
+  const level = readings.filter((r) => r.dbm != null).map((r) => r.dbm);
+  const mean = level.reduce((a, b) => a + b, 0) / (level.length || 1);
+  const sd = level.length > 1 ? +Math.sqrt(level.reduce((s, x) => s + (x - mean) ** 2, 0) / (level.length - 1)).toFixed(1) : null;
+  return { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), dbm, ...net, sinr, sd, score: qualityScore({ kind, dbm, sinr, ...net }), n: readings.length, id: last.id, band: last.band, t: last.t };
 }
 
 function kindProblem(readings) {
@@ -343,11 +466,12 @@ async function samplePoint() {
   const from = Date.now();
   let got = [];
   await busy($('#sample'), 'מודד…', async (say) => {
-    while (got.length < 5) {
+    // שמונה קריאות: המודם מעדכן את העוצמה רק פעם בשתיים־שלוש שניות
+    while (got.length < 8) {
       await new Promise((r) => setTimeout(r, 200));
       got = S.history.filter((r) => r.t > from);
-      say(`מודד ${got.length}/5`);
-      if (Date.now() - from > 30000) throw new Error('המדידה לא הושלמה. לבדוק שהאפליקציה פתוחה ופעילה.');
+      say(`מודד ${got.length}/8`);
+      if (Date.now() - from > 50000) throw new Error('המדידה לא הושלמה. לבדוק שהאפליקציה פתוחה ופעילה.');
     }
     if (S.map !== map) return;
     const problem = kindProblem(got);
@@ -355,11 +479,12 @@ async function samplePoint() {
     const s = toSample(pos, got);
     if (s.score == null) throw new Error('לא התקבלו נתונים מהמכשיר, ולכן הדגימה לא נשמרה.');
     map.kind ||= got[0].kind;
-    map.samples.push(s);
+    const done = mergeSample(map.samples, s);
+    if (done.merged) done.sample.score = qualityScore({ kind: map.kind, ...done.sample });
     S.picked = null;
     view.target = null;
     changed();
-    toast(`נשמרה דגימה: ציון ${s.score}`);
+    toast(done.merged ? `מדידה חוזרת: היה ${done.before.score}, עכשיו ${s.score}. נשמר הממוצע` : `נשמרה דגימה: ציון ${s.score}`);
   });
   S.sampling = false;
   renderMap();
@@ -476,7 +601,7 @@ function parseMap(text) {
   const w = num(m?.w), ht = num(m?.h);
   if (raw?.format !== 'signalmap' || !(w >= 1 && w <= 60 && ht >= 1 && ht <= 60) || !Array.isArray(m.samples)) throw new Error('הקובץ אינו מפה של SignalMap Pro');
   const samples = m.samples.slice(0, 5000).map((s) => ({
-    x: num(s?.x), y: num(s?.y), dbm: num(s?.dbm), ping: num(s?.ping), jitter: num(s?.jitter), loss: num(s?.loss), score: num(s?.score), n: num(s?.n) ?? 1, t: num(s?.t) ?? 0,
+    x: num(s?.x), y: num(s?.y), dbm: num(s?.dbm), ping: num(s?.ping), jitter: num(s?.jitter), loss: num(s?.loss), score: num(s?.score), n: num(s?.n) ?? 1, sd: num(s?.sd), sinr: num(s?.sinr), t: num(s?.t) ?? 0,
     id: s?.id == null ? null : String(s.id).slice(0, 40), band: s?.band == null ? null : String(s.band).slice(0, 12),
   })).filter((s) => s.x >= 0 && s.x <= w && s.y >= 0 && s.y <= ht && s.x != null && s.y != null && s.score != null);
   return { ...newMap(String(m.name || 'מפה מיובאת').slice(0, 40), w, ht), kind: KIND_NAME[m.kind] ? m.kind : null, demo: m.demo === true || undefined, samples };
@@ -485,16 +610,17 @@ function parseMap(text) {
 // ------------------------------------------------------------------ שיפור
 
 function bestForAdvice() {
-  return view.best && !S.map.demo && S.map.kind === S.live.kind ? { score: view.best.v, text: metres(view.best) } : null;
+  return view.best && !S.map.demo && S.map.kind === S.live.kind ? { score: view.best.v, text: metres(view.best), doubt: !!mapDoubt(S.map.samples) } : null;
 }
 
 function renderAdvice() {
-  const list = advise({ caps: S.platform.caps, live: S.live, scan: S.scan, dns: S.dns, mtu: S.mtu, shieldOn: S.shield.on, best: bestForAdvice() });
+  const said = currentVerdict(summarize(S.log)).id;
+  const list = advise({ caps: S.platform.caps, live: S.live, scan: S.scan, dns: S.dns, mtu: S.mtu, shieldOn: S.shield.on, best: bestForAdvice() }).filter((a) => a.id !== said && a.id !== 'cellweak');
   $('#advice').replaceChildren(...(list.length
     ? list.map((a) => h('div', { class: 'tip' },
         h('b', {}, a.level === 3 && h('span', { class: 'urgent' }, 'הכי משפיע'), a.title), h('p', {}, a.why),
         a.action && h('button', { onclick: (e) => runAction(a.action, e.currentTarget) }, a.action.label)))
-    : [h('p', { class: 'muted' }, S.dns || S.scan ? 'לא נמצאה בעיה שאפשר לתקן מהמכשיר במצב הנוכחי.' : 'אבחון מלא בודק ערוצים, שרתי DNS ו-MTU, ונמשך עד דקה.')]));
+    : [h('p', { class: 'muted' }, S.dns || S.scan ? 'לא נמצאה בעיה שאפשר לתקן מהמכשיר במצב הנוכחי.' : 'הבדיקה המעמיקה סורקת ערוצים, שרתי DNS ו-MTU, ונמשכת עד דקה.')]));
 }
 
 async function runAction(a, button) {
@@ -685,13 +811,14 @@ async function startUpdates() {
 // ------------------------------------------------------------------ ניווט ואתחול
 
 function show(name) {
+  document.body.dataset.view = name;
   for (const s of $$('main section')) s.hidden = s.id !== `view-${name}`;
   for (const b of $$('nav button')) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   scrollTo(0, 0);
   if (name === 'map') { view.draw(); if (!flat) terrain.start(); } else terrain.stop();
   if (name === 'find') finder.show(); else finder.hide();
   if (name === 'live') renderLive();
-  if (name === 'opt') { renderDiag(); refreshChanges(); }
+  if (name === 'home') { renderHome(); renderDiag(); refreshChanges(); }
   if (name === 'shield') { renderShield(); renderQueue(); }
 }
 
@@ -752,6 +879,10 @@ async function start() {
   openMap(saved[0] || (S.platform.name === 'demo' ? demoMap() : newMap()));
   document.fonts?.ready.then(() => view.draw());
   if (S.platform.caps.shield) S.shield = await S.platform.shieldStatus().catch(() => S.shield);
+  renderMonitor();
+  show('home');
+  await pullMonitor();
+  setInterval(pullMonitor, 4000);
   tick();
   startUpdates();
   if (S.platform.name === 'browser' && 'serviceWorker' in navigator && location.protocol === 'https:') {
