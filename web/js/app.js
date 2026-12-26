@@ -114,7 +114,7 @@ function renderOutage(d) {
   box.hidden = false;
   const can = d.actions.filter((a) => (a.type === 'wifiScan' ? S.platform.caps.scan : a.type !== 'settings' || S.platform.openSettings));
   box.replaceChildren(h('b', {}, d.title), h('p', {}, d.why),
-    S.nearby ? h('p', {}, S.nearby) : null,
+    ...(S.nearby ? [h('p', {}, S.nearby)] : []),
     h('div', { class: 'row' }, can.map((a, i) => h('button', { class: i ? '' : 'primary', onclick: (e) => outageAction(a, e.currentTarget) }, a.label))),
     h('small', {}, 'המפה, הסונאר ומדידת האות ממשיכים לעבוד בלי אינטרנט.'));
 }
